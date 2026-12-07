@@ -12,13 +12,13 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 HERE = Path(__file__).parent
-KEYFILE = HERE / ".tinyfish.key"  # only written if you tick "remember"; ignored by git (*.key)
+KEY_FILE = HERE / ".tinyfish.key"
 
 
 def _initial_key():
     k = os.environ.get("TINYFISH_API_KEY", "").strip()
-    if not k and KEYFILE.exists():
-        k = KEYFILE.read_text(encoding="utf-8").strip()
+    if not k and KEY_FILE.exists():
+        k = KEY_FILE.read_text(encoding="utf-8").strip()
     return k
 
 
@@ -88,8 +88,9 @@ def read_csv(name):
         return {"cols": [], "rows": []}
     with open(p, newline="", encoding="utf-8-sig") as f:
         r = csv.DictReader(f)
-        rows = [{k: _clean(v) for k, v in row.items()} for row in r]
-        return {"cols": r.fieldnames or [], "rows": rows}
+        cols = [col for col in r.fieldnames or [] if col != "live_view"]
+        rows = [{col: _clean(row[col]) for col in cols} for row in r]
+        return {"cols": cols, "rows": rows}
 
 
 def state_json():
@@ -144,9 +145,9 @@ class H(BaseHTTPRequestHandler):
             k = str(body.get("key", "")).strip()
             S["key"] = k
             if k and body.get("remember"):
-                KEYFILE.write_text(k, encoding="utf-8")
-            elif not k and KEYFILE.exists():
-                KEYFILE.unlink()
+                KEY_FILE.write_text(k, encoding="utf-8")
+            else:
+                KEY_FILE.unlink(missing_ok=True)
             return self.send(200, json.dumps(state_json()))
         if self.path == "/api/run":
             if S["running"]:
@@ -213,12 +214,12 @@ th,td{padding:9px 12px;text-align:left;border-bottom:1px solid var(--line);verti
 .lnk{margin-top:auto;font-size:14px;text-decoration:none}
 .badge.ok{background:rgba(18,128,92,.13);color:var(--ok)}.badge.warn{background:rgba(214,137,16,.16);color:#b7791f}
 </style></head><body><div class="wrap">
-<header><h1>SocietyBot</h1><div id="keychip" class="mute"></div></header>
+<header><h1>SocietyBot</h1><div id="key_chip" class="mute"></div></header>
 <div class="sub">UCL Students' Union societies and events, read from the live web with TinyFish.</div>
 
-<div class="card" id="keycard" hidden><h2>1. TinyFish API key</h2>
+<div class="card" id="key_card" hidden><h2>1. TinyFish API key</h2>
 <div class="row" style="margin-top:0"><input id="key" type="password" placeholder="Paste your key" size="44" autocomplete="off">
-<button class="pri" id="savekey">Save</button></div>
+<button class="pri" id="save_key">Save</button></div>
 <label class="mute"><input type="checkbox" id="remember"> Remember on this computer (saved to a git-ignored file)</label>
 <div class="mute">Get a key at agent.tinyfish.ai/api-keys. It stays on this computer and is never shown again.</div></div>
 
@@ -239,11 +240,11 @@ th,td{padding:9px 12px;text-align:left;border-bottom:1px solid var(--line);verti
 const $=s=>document.querySelector(s);
 const esc=s=>String(s??"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
 const api=async(p,b)=>(await fetch(p,b===undefined?{}:{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(b)})).json();
-let S={},D={events:{cols:[],rows:[]},societies:{cols:[],rows:[]}},tab="events",q="",soc="",freeOnly=false,past=false,lastFin="",loaded=false;
+let S={},D={events:{cols:[],rows:[]},societies:{cols:[],rows:[]}},tab="events",q="",soc="",free_only=false,past=false,last_finished="",loaded=false;
 
-function renderState(){
-  $("#keycard").hidden=S.has_key;
-  $("#keychip").innerHTML=S.has_key?`Key set (…${esc(S.masked)}) · <a href="#" id="forget">forget</a>`:"No key yet";
+function render_state(){
+  $("#key_card").hidden=S.has_key;
+  $("#key_chip").innerHTML=S.has_key?`Key set (…${esc(S.masked)}) · <a href="#" id="forget">forget</a>`:"No key yet";
   $("#run").disabled=!S.has_key||S.running; $("#stop").hidden=!S.running;
   $("#run").textContent=S.running?"Running…":"Run everything";
   $("#stages").innerHTML=(S.stages||[]).map(s=>`<span class="st ${s.status}">${esc(s.name)}: ${s.status}</span>`).join("");
@@ -251,42 +252,42 @@ function renderState(){
   const lg=$("#log"); lg.hidden=!(S.log&&S.log.length); lg.textContent=(S.log||[]).join("\n"); if(S.running)lg.scrollTop=lg.scrollHeight;
 }
 async function tick(){
-  S=await api("/api/state"); renderState();
-  if(S.running||!loaded||S.finished!==lastFin){D=await api("/api/data");lastFin=S.finished;loaded=true;renderData();}
+  S=await api("/api/state"); render_state();
+  if(S.running||!loaded||S.finished!==last_finished){D=await api("/api/data");last_finished=S.finished;loaded=true;render_data();}
   setTimeout(tick,S.running?1500:4000);
 }
 const pick=(cols,res)=>{for(const re of res){const c=cols.find(c=>re.test(c));if(c)return c}return null};
-const isHttp=v=>/^https?:\/\//i.test(v||"");
-function evCols(c){
-  const noUrl=c.filter(x=>!/url|link|live/i.test(x));
-  return{title:pick(noUrl,[/^title$/i,/event.?name/i,/^name$/i,/title/i,/event/i]),
-    iso:pick(c,[/date_iso/i]),date:pick(noUrl,[/^date$/i,/date/i,/when/i]),time:pick(noUrl,[/time/i]),
-    soc:pick(noUrl,[/^society$/i,/society/i]),price:pick(noUrl,[/price|cost/i]),free:pick(noUrl,[/free/i]),
+const is_http=v=>/^https?:\/\//i.test(v||"");
+function event_cols(c){
+  const no_url=c.filter(x=>!/url|link|live/i.test(x));
+  return{title:pick(no_url,[/^title$/i,/event.?name/i,/^name$/i,/title/i,/event/i]),
+    iso:pick(c,[/date_iso/i]),date:pick(no_url,[/^date$/i,/date/i,/when/i]),time:pick(no_url,[/time/i]),
+    soc:pick(no_url,[/^society$/i,/society/i]),price:pick(no_url,[/price|cost/i]),free:pick(no_url,[/free/i]),
     link:pick(c.filter(x=>!/society|live/i.test(x)),[/event.?(url|link)/i,/^link$/i,/link/i,/^url$/i,/url/i])};
 }
-function isFree(r,k){
+function is_free(r,k){
   if(k.free&&/^(true|yes|y|free|1)/i.test(r[k.free]||""))return true;
   if(k.price&&/free|^£?0(\.0+)?$/i.test((r[k.price]||"").trim()))return true;
   return false;
 }
-function renderFilters(k){
+function render_filters(k){
   const t=D[tab]; const socs=[...new Set(t.rows.map(r=>r[k.soc||"society"]).filter(Boolean))].sort();
   $("#filters").innerHTML=`<input id="q" type="search" placeholder="Search…" value="${esc(q)}">`+
-   (tab==="events"?`<select id="socsel"><option value="">All societies</option>${socs.map(s=>`<option ${s===soc?"selected":""}>${esc(s)}</option>`).join("")}</select>
-    <label><input type="checkbox" id="fo" ${freeOnly?"checked":""}> Free only</label><label><input type="checkbox" id="pa" ${past?"checked":""}> Include past</label>`:"");
+   (tab==="events"?`<select id="society_select"><option value="">All societies</option>${socs.map(s=>`<option ${s===soc?"selected":""}>${esc(s)}</option>`).join("")}</select>
+    <label><input type="checkbox" id="fo" ${free_only?"checked":""}> Free only</label><label><input type="checkbox" id="pa" ${past?"checked":""}> Include past</label>`:"");
 }
-function renderData(){
+function render_data(){
   $("#ne").textContent=`(${D.events.rows.length})`;$("#ns").textContent=`(${D.societies.rows.length})`;
   const keep=document.activeElement&&document.activeElement.id==="q";
-  tab==="events"?renderEvents():renderSocieties();
+  tab==="events"?render_events():render_societies();
   if(keep){const e=$("#q");if(e){e.focus();e.setSelectionRange(q.length,q.length)}}
 }
-function renderEvents(){
-  const t=D.events,k=evCols(t.cols);renderFilters(k);
+function render_events(){
+  const t=D.events,k=event_cols(t.cols);render_filters(k);
   if(!t.rows.length){$("#out").innerHTML=`<div class="empty">No events yet. Press “Run everything”.</div>`;return}
   const today=new Date().toISOString().slice(0,10),ql=q.toLowerCase();
   let rows=t.rows.filter(r=>(!ql||t.cols.some(c=>String(r[c]||"").toLowerCase().includes(ql)))
-    &&(!soc||r[k.soc]===soc)&&(!freeOnly||isFree(r,k))&&(past||!k.iso||!r[k.iso]||r[k.iso]>=today));
+    &&(!soc||r[k.soc]===soc)&&(!free_only||is_free(r,k))&&(past||!k.iso||!r[k.iso]||r[k.iso]>=today));
   rows.sort((a,b)=>{const x=k.iso?a[k.iso]||"9999":"",y=k.iso?b[k.iso]||"9999":"";return x<y?-1:x>y?1:0});
   let html="",cur=null;
   rows.forEach(r=>{
@@ -294,48 +295,48 @@ function renderEvents(){
     if(mo!==cur){html+=`<div class="month">${esc(mo)}</div>`;cur=mo}
     const d=iso&&!isNaN(new Date(iso))?new Date(iso+"T00:00").toLocaleDateString("en-GB",{weekday:"short",day:"numeric",month:"short"}):(k.date?r[k.date]:"");
     const tm=k.time&&r[k.time]?` · ${esc(r[k.time])}`:"";
-    const free=isFree(r,k),pr=k.price&&r[k.price]?r[k.price]:"";
-    const link=isHttp(r[k.link])?r[k.link]:"";
+    const free=is_free(r,k),pr=k.price&&r[k.price]?r[k.price]:"";
+    const link=is_http(r[k.link])?r[k.link]:"";
     html+=`<div class="ev"><div class="when">${esc(d)}${tm}</div><div class="grow"><b>${esc(r[k.title]||"(untitled event)")}</b><span class="mute">${esc(r[k.soc]||"")}</span></div>
       ${free?'<span class="badge">Free</span>':pr?`<span class="badge">${esc(pr)}</span>`:""}
       ${link?`<a class="go" href="${esc(link)}" target="_blank" rel="noopener">Open ↗</a>`:'<span class="mute">no link</span>'}</div>`;
   });
   $("#out").innerHTML=html||`<div class="empty">Nothing matches.</div>`;
 }
-let stat="",freeSoc=false;
-const stLabel=v=>/^closed/i.test(v)?"Closed or waitlist":v?v.charAt(0).toUpperCase()+v.slice(1):"";
-const stCls=v=>/^open/i.test(v)?"ok":/closed|login/i.test(v)?"warn":"";
-function renderSocieties(){
-  const t=D.societies;renderFilters({});
+let stat="",free_society=false;
+const status_label=v=>/^closed/i.test(v)?"Closed or waitlist":v?v.charAt(0).toUpperCase()+v.slice(1):"";
+const status_class=v=>/^open/i.test(v)?"ok":/closed|login/i.test(v)?"warn":"";
+function render_societies(){
+  const t=D.societies;render_filters({});
   if(!t.rows.length){$("#out").innerHTML=`<div class="empty">No societies read yet. Press “Run everything”.</div>`;return}
   const sts=[...new Set(t.rows.map(r=>r.page_status).filter(Boolean))].sort();
-  $("#filters").insertAdjacentHTML("beforeend",`<select id="stsel"><option value="">Any status</option>${sts.map(x=>`<option value="${esc(x)}" ${x===stat?"selected":""}>${esc(stLabel(x))}</option>`).join("")}</select><label><input type="checkbox" id="fo2" ${freeSoc?"checked":""}> Has a free option</label>`);
+  $("#filters").insertAdjacentHTML("beforeend",`<select id="status_select"><option value="">Any status</option>${sts.map(x=>`<option value="${esc(x)}" ${x===stat?"selected":""}>${esc(status_label(x))}</option>`).join("")}</select><label><input type="checkbox" id="fo2" ${free_society?"checked":""}> Has a free option</label>`);
   const ql=q.toLowerCase();
-  const rows=t.rows.filter(r=>(!ql||t.cols.some(c=>String(r[c]||"").toLowerCase().includes(ql)))&&(!stat||r.page_status===stat)&&(!freeSoc||(r.free_option&&r.free_option!=="no")))
+  const rows=t.rows.filter(r=>(!ql||t.cols.some(c=>String(r[c]||"").toLowerCase().includes(ql)))&&(!stat||r.page_status===stat)&&(!free_society||(r.free_option&&r.free_option!=="no")))
     .sort((a,b)=>String(a.society||"").localeCompare(String(b.society||"")));
   $("#out").innerHTML=rows.length?`<div class="grid">`+rows.map(r=>{
     const tiers=(r.tiers||"").split(";").map(x=>x.trim()).filter(Boolean);
     const free=r.free_option&&r.free_option!=="no";
-    return `<div class="sc"><div class="sch"><b>${esc(r.society)}</b>${r.page_status?`<span class="badge ${stCls(r.page_status)}">${esc(stLabel(r.page_status))}</span>`:""}</div>
+    return `<div class="sc"><div class="sch"><b>${esc(r.society)}</b>${r.page_status?`<span class="badge ${status_class(r.page_status)}">${esc(status_label(r.page_status))}</span>`:""}</div>
       <div class="facts"><div><span class="mute">Cheapest paid</span><b>${r.cheapest_paid?esc(r.cheapest_paid):"–"}</b></div><div><span class="mute">Free option</span><b>${free?esc(r.free_option):"None"}</b></div></div>
       ${tiers.length?`<ul class="tiers">${tiers.map(x=>`<li>${esc(x)}</li>`).join("")}</ul>`:`<div class="mute">No membership options found</div>`}
-      ${isHttp(r.url)?`<a class="lnk" href="${esc(r.url)}" target="_blank" rel="noopener">View society page ↗</a>`:""}</div>`}).join("")+`</div>`:`<div class="empty">Nothing matches.</div>`;
+      ${is_http(r.url)?`<a class="lnk" href="${esc(r.url)}" target="_blank" rel="noopener">View society page ↗</a>`:""}</div>`}).join("")+`</div>`:`<div class="empty">Nothing matches.</div>`;
 }
 document.addEventListener("click",async e=>{
   const t=e.target;
-  if(t.id==="savekey"){S=await api("/api/key",{key:$("#key").value,remember:$("#remember").checked});$("#key").value="";renderState()}
-  if(t.id==="forget"){e.preventDefault();S=await api("/api/key",{key:""});renderState()}
-  if(t.id==="run"){const r=await api("/api/run",{societies:$("#soc").value,limit:$("#limit").value,deep:$("#deep").checked});if(r.error)alert(r.error);S=r.error?S:r;renderState()}
-  if(t.id==="stop"){S=await api("/api/stop",{});renderState()}
-  if(t.classList.contains("tab")){tab=t.dataset.t;document.querySelectorAll(".tab").forEach(b=>b.classList.toggle("on",b===t));renderData()}
+  if(t.id==="save_key"){S=await api("/api/key",{key:$("#key").value,remember:$("#remember").checked});$("#key").value="";render_state()}
+  if(t.id==="forget"){e.preventDefault();S=await api("/api/key",{key:""});render_state()}
+  if(t.id==="run"){const r=await api("/api/run",{societies:$("#soc").value,limit:$("#limit").value,deep:$("#deep").checked});if(r.error)alert(r.error);S=r.error?S:r;render_state()}
+  if(t.id==="stop"){S=await api("/api/stop",{});render_state()}
+  if(t.classList.contains("tab")){tab=t.dataset.t;document.querySelectorAll(".tab").forEach(b=>b.classList.toggle("on",b===t));render_data()}
 });
 document.addEventListener("input",e=>{
-  if(e.target.id==="q"){q=e.target.value;renderData()}
-  if(e.target.id==="socsel"){soc=e.target.value;renderData()}
-  if(e.target.id==="fo"){freeOnly=e.target.checked;renderData()}
-  if(e.target.id==="pa"){past=e.target.checked;renderData()}
-  if(e.target.id==="stsel"){stat=e.target.value;renderData()}
-  if(e.target.id==="fo2"){freeSoc=e.target.checked;renderData()}
+  if(e.target.id==="q"){q=e.target.value;render_data()}
+  if(e.target.id==="society_select"){soc=e.target.value;render_data()}
+  if(e.target.id==="fo"){free_only=e.target.checked;render_data()}
+  if(e.target.id==="pa"){past=e.target.checked;render_data()}
+  if(e.target.id==="status_select"){stat=e.target.value;render_data()}
+  if(e.target.id==="fo2"){free_society=e.target.checked;render_data()}
 });
 api("/api/societies").then(r=>{$("#soc").value=r.text||""});
 tick();

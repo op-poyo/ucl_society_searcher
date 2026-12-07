@@ -8,6 +8,7 @@ You then fix any 'check' rows by hand. Re-running keeps rows you already confirm
 import csv, os, re, difflib
 from urllib.parse import urlparse
 import tf
+from csv_io import write_csv
 
 STOP = {"society", "soc", "club", "ucl", "the", "of", "and", "for", "students", "union"}
 SKIP_SLUGS = {"directory", "page", ""}
@@ -93,9 +94,7 @@ def main():
         print(f"{row['your_name']:<30}{row['status']:<11}{row['matched_name']:<38}{row['score']}")
 
     cols = ["your_name", "status", "matched_name", "url", "score", "alternatives"]
-    with open("registry.csv", "w", newline="", encoding="utf-8") as f:
-        w = csv.DictWriter(f, fieldnames=cols)
-        w.writeheader(); w.writerows(rows)
+    write_csv("registry.csv", cols, rows)
     n = sum(r["status"] in ("check", "not_found") for r in rows)
     print(f"\nWrote registry.csv. {n} row(s) need attention." if n else "\nWrote registry.csv. All matched.")
 

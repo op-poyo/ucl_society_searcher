@@ -23,8 +23,9 @@ def load(name):
         return {"cols": [], "rows": []}
     with open(p, newline="", encoding="utf-8-sig") as f:
         reader = csv.DictReader(f)
-        rows = list(reader)
-        return {"cols": reader.fieldnames or [], "rows": rows}
+        cols = [col for col in reader.fieldnames or [] if col != "live_view"]
+        rows = [{col: row[col] for col in cols} for row in reader]
+        return {"cols": cols, "rows": rows}
 
 
 TEMPLATE = r"""<!doctype html>
@@ -82,7 +83,7 @@ const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;
 const state = {tab: D.societies.rows.length || !D.events.rows.length ? "societies" : "events", q: "", filter: {}, sort: {}};
 
 const T = () => D[state.tab];
-function filterCols(t) {
+function filter_cols(t) {
   const out = [];
   t.cols.forEach(c => {
     if (/status|free|paid|type/i.test(c) && !/date|url|link/i.test(c)) {
@@ -93,21 +94,23 @@ function filterCols(t) {
   return out.slice(0, 2);
 }
 function num(v) { const n = parseFloat(String(v).replace(/[^0-9.\-]/g, "")); return isNaN(n) ? null : n; }
-function defaultSort(tab) {
+function default_sort(tab) {
   const c = D[tab].cols.find(c => /date_iso/i.test(c));
   return c ? {col: c, dir: 1} : null;
 }
-function rowsNow() {
+function rows_now() {
   const t = T(); let rows = t.rows;
   const q = state.q.trim().toLowerCase();
   if (q) rows = rows.filter(r => t.cols.some(c => String(r[c] || "").toLowerCase().includes(q)));
   const f = state.filter[state.tab] || {};
   Object.keys(f).forEach(c => { rows = rows.filter(r => (r[c] || "") === f[c]); });
-  const s = state.sort[state.tab] || defaultSort(state.tab);
+  const s = state.sort[state.tab] || default_sort(state.tab);
   if (s) {
+    const sort_col = s.col === "date" ? "date_iso" : s.col;
     rows = [...rows].sort((a, b) => {
-      const x = a[s.col] || "", y = b[s.col] || "";
+      const x = a[sort_col] || "", y = b[sort_col] || "";
       if (!x && !y) return 0; if (!x) return 1; if (!y) return -1;
+      if (sort_col === "date_iso") return x.localeCompare(y) * s.dir;
       const nx = num(x), ny = num(y);
       const r = (nx !== null && ny !== null && /^[£$€]?\s*[0-9]/.test(x) && /^[£$€]?\s*[0-9]/.test(y)) ? nx - ny : String(x).localeCompare(String(y));
       return r * s.dir;
@@ -124,7 +127,7 @@ function render() {
   const t = T();
   document.getElementById("tabs").innerHTML = ["societies", "events"].map(k =>
     `<button class="tab ${k === state.tab ? "on" : ""}" data-t="${k}">${k[0].toUpperCase() + k.slice(1)} (${D[k].rows.length})</button>`).join("");
-  const fc = filterCols(t);
+  const fc = filter_cols(t);
   const stats = [`<div class="stat"><b>${t.rows.length}</b><span>${state.tab}</span></div>`];
   const chips = [];
   fc.forEach(c => {
@@ -138,8 +141,8 @@ function render() {
   });
   document.getElementById("stats").innerHTML = stats.slice(0, 6).join("");
   document.getElementById("chips").innerHTML = chips.join("");
-  const rows = rowsNow();
-  const s = state.sort[state.tab] || defaultSort(state.tab);
+  const rows = rows_now();
+  const s = state.sort[state.tab] || default_sort(state.tab);
   const box = document.getElementById("box");
   if (!t.cols.length) {
     box.innerHTML = `<div class="empty">No ${state.tab}.csv found yet. Run the scripts first, then re-run dashboard.py.</div>`;
@@ -160,7 +163,7 @@ document.addEventListener("click", e => {
   }
   const th = e.target.closest("th");
   if (th) {
-    const cur = state.sort[state.tab] || defaultSort(state.tab);
+    const cur = state.sort[state.tab] || default_sort(state.tab);
     state.sort[state.tab] = {col: th.dataset.s, dir: cur && cur.col === th.dataset.s ? -cur.dir : 1};
     render();
   }

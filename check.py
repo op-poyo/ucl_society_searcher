@@ -2,6 +2,8 @@
 import json, re
 import tf
 
+failed = False
+
 print("=== 1. SEARCH ===")
 try:
     d = tf.search("UCL Students Union Photography Society")
@@ -13,6 +15,7 @@ try:
         print("Raw response:", json.dumps(d)[:600])
 except Exception as e:
     print("FAILED:", e)
+    failed = True
 
 print("\n=== 2. FETCH (societies directory, page 1) ===")
 try:
@@ -26,3 +29,7 @@ try:
     print("\nFirst 400 characters of the page text:\n", text[:400])
 except Exception as e:
     print("FAILED:", e)
+    failed = True
+
+if failed:
+    raise SystemExit(1)

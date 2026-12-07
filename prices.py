@@ -11,6 +11,7 @@ No login needed yet. signed_up stays 'unknown' until Part 3.
 import argparse, csv, datetime, os, re
 from concurrent.futures import ThreadPoolExecutor
 import tf
+from csv_io import write_csv
 
 GOAL = (
     "This is a UCL Students' Union society page. Do NOT log in, join, or buy anything. "
@@ -55,12 +56,14 @@ def summarise(result):
 
 def work(row):
     name, url = row["your_name"], row["url"]
-    base = {"society": name, "url": url, "live_view": ""}
+    base = {"society": name, "url": url}
     try:
         out = tf.agent(url, GOAL, on_live=lambda u: print(f"  [live view] {name}: {u}"))
-        base["live_view"] = out.get("live_view") or ""
         if out["status"] == "COMPLETED" and isinstance(out["result"], dict):
-            return {**base, **summarise(out["result"])}
+            result = out["result"]
+            if not isinstance(result.get("options"), list):
+                raise ValueError("no options list in result")
+            return {**base, **summarise(result)}
         return {**base, "tiers": "", "cheapest_paid": "", "free_option": "",
                 "page_status": f"agent {out['status']}", "notes": str(out["result"])[:200]}
     except Exception as e:
@@ -90,23 +93,25 @@ def main():
         rows = list(ex.map(work, todo))
 
     now = datetime.datetime.now().strftime("%Y-%m-%d %H:%M")
+    merged_rows = []
     for r in rows:
-        r["signed_up"] = prev.get(r["society"], {}).get("signed_up", "unknown")
+        name = r["society"]
+        previous = prev.get(name, {})
+        same_url = (previous.get("url") or "").strip() == r["url"].strip()
+        r["signed_up"] = previous.get("signed_up", "unknown") if same_url else "unknown"
         r["checked_at"] = now
-    # keep rows from earlier runs for societies we didn't re-read this time
+        failed = r["page_status"].startswith(("error", "agent "))
+        merged_rows.append(previous if failed and same_url else r)
     done = {r["society"] for r in rows}
-    rows += [r for s, r in prev.items() if s not in done]
+    merged_rows.extend(r for name, r in prev.items() if name not in done)
 
     cols = ["society", "signed_up", "tiers", "cheapest_paid", "free_option",
-            "page_status", "notes", "url", "live_view", "checked_at"]
-    with open("societies.csv", "w", newline="", encoding="utf-8-sig") as f:   # utf-8-sig so Excel shows £
-        w = csv.DictWriter(f, fieldnames=cols, extrasaction="ignore")
-        w.writeheader(); w.writerows(rows)
+            "page_status", "notes", "url", "checked_at"]
+    write_csv("societies.csv", cols, merged_rows, encoding="utf-8-sig")
 
     print()
     for r in rows:
-        if r["society"] in done:
-            print(f"{r['society']}\n   options: {r['tiers'] or '-'}\n   status: {r['page_status']}   free option: {r['free_option'] or '-'}\n   {r['notes']}\n")
+        print(f"{r['society']}\n   options: {r['tiers'] or '-'}\n   status: {r['page_status']}   free option: {r['free_option'] or '-'}\n   {r['notes']}\n")
     print("Wrote societies.csv")
 
 
