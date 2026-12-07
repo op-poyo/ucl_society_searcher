@@ -67,7 +67,7 @@ class ReviewFixTests(unittest.TestCase):
                 runpy.run_path(path, run_name="__main__")
             self.assertEqual(exc.exception.code, 1)
 
-    def failed_price_refresh(self, previous_url):
+    def failed_price_refresh(self, previous_url, current_url="https://example.invalid"):
         fake_tf = ModuleType("tf")
         fake_tf.agent = lambda *_, **__: {"status": "COMPLETED", "result": {}}
         self.context.enter_context(patch.dict(sys.modules, {"tf": fake_tf}))
@@ -77,7 +77,7 @@ class ReviewFixTests(unittest.TestCase):
         self.addCleanup(os.chdir, cwd)
         os.chdir(self.root)
         write_csv("registry.csv", ["your_name", "status", "url"], [
-            {"your_name": "Example", "status": "confirmed", "url": "https://example.invalid"},
+            {"your_name": "Example", "status": "confirmed", "url": current_url},
         ])
         old = {"society": "Example", "tiers": "Standard £10", "cheapest_paid": "£10.00",
                "signed_up": "yes", "checked_at": "2026-01-01", "live_view": "legacy link",
@@ -94,6 +94,14 @@ class ReviewFixTests(unittest.TestCase):
         for field in ("tiers", "cheapest_paid", "signed_up", "checked_at"):
             self.assertEqual(row[field], old[field])
         self.assertNotIn("live_view", row)
+
+    def test_failed_price_refresh_keeps_values_for_equivalent_urls(self):
+        old, row = self.failed_price_refresh(
+            "HTTPS://EXAMPLE.INVALID/clubs-societies/Example/#join",
+            "https://example.invalid/clubs-societies/Example#membership",
+        )
+        for field in ("tiers", "cheapest_paid", "signed_up", "checked_at"):
+            self.assertEqual(row[field], old[field])
 
     def test_failed_price_refresh_does_not_restore_previous_data_for_a_changed_url(self):
         old, row = self.failed_price_refresh("https://old-society.example.invalid")

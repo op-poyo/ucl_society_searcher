@@ -10,6 +10,7 @@ No login needed yet. signed_up stays 'unknown' until Part 3.
 """
 import argparse, csv, datetime, os, re
 from concurrent.futures import ThreadPoolExecutor
+from urllib.parse import urlsplit
 import tf
 from csv_io import write_csv
 
@@ -21,6 +22,18 @@ GOAL = (
     '"closed_or_waitlist": bool, "notes": str}. '
     'Use the price text as shown (e.g. "£10.00" or "Free"). If there is no Join section, return options as [] and explain in notes.'
 )
+
+
+def normalize_society_url(url):
+    url = (url or "").strip()
+    try:
+        parts = urlsplit(url)
+    except ValueError:
+        return url
+    userinfo, separator, host_port = parts.netloc.rpartition("@")
+    return parts._replace(scheme=parts.scheme.lower(),
+                          netloc=userinfo + separator + host_port.lower(),
+                          path=parts.path.rstrip("/"), fragment="").geturl()
 
 
 def price_value(p):
@@ -97,7 +110,8 @@ def main():
     for r in rows:
         name = r["society"]
         previous = prev.get(name, {})
-        same_url = (previous.get("url") or "").strip() == r["url"].strip()
+        previous_url = normalize_society_url(previous.get("url"))
+        same_url = bool(previous_url) and previous_url == normalize_society_url(r["url"])
         r["signed_up"] = previous.get("signed_up", "unknown") if same_url else "unknown"
         r["checked_at"] = now
         failed = r["page_status"].startswith(("error", "agent "))
