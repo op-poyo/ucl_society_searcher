@@ -11,6 +11,7 @@ book, or buy anything.
 import argparse, csv, datetime, os, re
 from concurrent.futures import ThreadPoolExecutor
 import tf
+from csv_io import write_csv
 
 BASE_GOAL = (
     "This is the Events page of a UCL Students' Union society. Do NOT log in, book, or buy anything. "
@@ -71,7 +72,7 @@ def work(args):
             "date_iso": iso(date), "time": time_.strip(), "price": price,
             "free_status": free_status(price, note), "note": note[:200],
             "event_url": str(e.get("url", "")), "booked": "",
-            "society_url": base, "live_view": out.get("live_view") or "", "checked_at": now,
+            "society_url": base, "checked_at": now,
         })
     return name, rows, f"{len(rows)} event(s)"
 
@@ -111,10 +112,8 @@ def main():
     all_rows.sort(key=lambda r: (r.get("date_iso") or "9999", r.get("time", "")))
 
     cols = ["society", "event", "date", "date_iso", "time", "price", "free_status", "note",
-            "event_url", "booked", "society_url", "live_view", "checked_at"]
-    with open("events.csv", "w", newline="", encoding="utf-8-sig") as f:
-        w = csv.DictWriter(f, fieldnames=cols, extrasaction="ignore")
-        w.writeheader(); w.writerows(all_rows)
+            "event_url", "booked", "society_url", "checked_at"]
+    write_csv("events.csv", cols, all_rows, encoding="utf-8-sig")
 
     print(f"\n{'DATE':<12}{'TIME':<14}{'PRICE':<10}{'SOCIETY':<28}EVENT")
     for r in all_rows:

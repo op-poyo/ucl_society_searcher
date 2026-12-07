@@ -10,15 +10,15 @@ Built for the TinyFish hackathon (TinyBounties).
 |---|---|
 | **Search** | `resolve.py` finds each society's own page (`<name> site:studentsunionucl.org`, with a second query as fallback) so we never have to crawl the directory, which is loaded by JavaScript |
 | **Fetch** | Plumbing and debugging only (`check.py`, `diag.py`). The Join section and Events tab sit outside the main content block Fetch returns, so the main pipeline does not rely on it |
-| **Agent** | Opens the real society page in a browser (streamed over SSE) to read the Join section (membership tiers, prices, closed or waitlist) and the Events tab. Each run exposes a `live_view` link, saved to the CSVs |
+| **Agent** | Opens the real society page in a browser (streamed over SSE) to read the Join section (membership tiers, prices, closed or waitlist) and the Events tab |
 
 The Agent only **reads**. It never logs in, joins or pays.
 
 ## What it produces
 
 - `registry.csv`: your rough society names matched to Students' Union page URLs (`your_name`, `status`, `matched_name`, `url`, `score`, `alternatives`)
-- `societies.csv`: one row per society (membership tiers, cheapest paid price, free option, page status, notes, live view link, `signed_up`)
-- `events.csv`: one row per upcoming event, sorted by date (date, ISO date, time, price, `free_status`, note, event link, `booked`, live view link)
+- `societies.csv`: one row per society (membership tiers, cheapest paid price, free option, page status, notes, `signed_up`)
+- `events.csv`: one row per upcoming event, sorted by date (date, ISO date, time, price, `free_status`, note, event link, `booked`)
 - `dashboard.html`: a self-contained page with both tables embedded. Tabs for societies and events, text search, filter chips, click-to-sort columns, and light/dark theme. No server and no extra packages; double-click it, screenshot it, or commit it as evidence
 
 Each run updates the CSVs and keeps earlier rows for societies it could not refresh. Marks such as `signed_up` and `booked` are preserved.
@@ -43,7 +43,7 @@ Put one society per line in `societies.txt` (rough names are fine; lines startin
 
 `resolve.py` marks a match `confirmed` when the title similarity score is 0.90 or higher, `check` for anything lower, and `not_found` when Search returns no society page. Edit `registry.csv` by hand to fix `check` or `not_found` rows (set `status` to `confirmed`, or `skip` to ignore a row). Re-running keeps rows already marked `confirmed` or `skip`. `prices.py` and `events.py` only process `confirmed` rows.
 
-The API key is read from the `TINYFISH_API_KEY` environment variable and is never stored in the repo. Keep any key file out of version control (see `.gitignore`).
+The CLI reads the API key from the `TINYFISH_API_KEY` environment variable. The local app (`python3 app.py`) can also remember it in the git-ignored `.tinyfish.key` file. Saving with Remember unchecked removes that file.
 
 ## Files
 
@@ -57,6 +57,8 @@ The API key is read from the `TINYFISH_API_KEY` environment variable and is neve
 | `dashboard.py` | Builds `dashboard.html` from the two CSVs (`--open` to launch it) |
 | `diag.py` | Debugging helper: compares a known-good society page against your registry URLs in Fetch (markdown and HTML) to see why prices were not found |
 | `societies.txt` | Your input list |
+
+Run the offline regression tests with `python3 -m unittest`. They do not call TinyFish.
 
 ## Design notes
 
